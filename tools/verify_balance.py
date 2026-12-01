@@ -130,6 +130,11 @@ def check_mastery(rules, spells):
     amounts = "、".join(f"{float(cost):.2f}" for cost in mixed)
     print(f"第 {len(maxima)} 級，展界／晦星／陽球各已用 {half}／0／{half} 次，連段各扣 {amounts}。")
 
+    # 兩次展界之間放一次晦星，第二次展界應只比起初多一筆經驗。
+    recasts = affordable_costs(spells, ("field", "star", "field"), maxima[-1], {"field": half}, half)
+    assert recasts[:2] == mixed[:2] and len(recasts) == 3, "穿插同系法術的費用不符"
+    assert recasts[2] == mana_cost(spells["field"], maxima[-1], half + 1, half), "使用次數應按法術累計"
+
 
 def check_encounters(rules, spells, defaults):
     player, combat = rules["player"], rules["combat"]
