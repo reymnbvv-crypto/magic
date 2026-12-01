@@ -1,0 +1,196 @@
+{
+  "version": "0.1",
+  "startingSpells": ["sun_orb", "field"],
+  "nodes": [
+    {
+      "id": "scatter", "name": "散星術", "kind": "form",
+      "level": 1, "points": 1, "requires": ["sun_orb"],
+      "effect": {"modifiers":[{"target":"spells.sun_orb.effects.scatter.unlocked","op":"set","value":true}]}
+    },
+    {
+      "id": "tracks", "name": "顯跡", "kind": "form",
+      "level": 1, "points": 1, "requires": ["field"],
+      "effect": {"modifiers":[{"target":"spells.field.effects.tracks.unlocked","op":"set","value":true}]}
+    },
+    {
+      "id": "deep_slow", "name": "滯步", "kind": "passive",
+      "level": 3, "points": 1, "requires": ["field"],
+      "effect": {"modifiers":[{"target":"spells.field.effects.slow.baseFraction","op":"add","value":0.08}]}
+    },
+    {
+      "id": "wide_field", "name": "拓界", "kind": "passive",
+      "level": 2, "points": 1, "requires": ["field"],
+      "effect": {"modifiers":[{"target":"spells.field.effects.domain.radiusM","op":"add","value":1}]}
+    },
+    {
+      "id": "fan_focus", "name": "束幅", "kind": "passive",
+      "level": 3, "points": 1, "requires": ["scatter"],
+      "effect": {"modifiers":[{"target":"spells.sun_orb.effects.scatter.halfAngleDeg","op":"add","value":-6}]}
+    },
+    {
+      "id": "steady_breath", "name": "調息", "kind": "passive",
+      "level": 1, "points": 1, "requires": [],
+      "effect": {"modifiers":[{"target":"rules.combat.combatRegenMaxManaPctPerSecond","op":"add","value":0.15}]}
+    },
+    {
+      "id": "fast_rest", "name": "歸息", "kind": "passive",
+      "level": 3, "points": 1, "requires": ["steady_breath"],
+      "effect": {"modifiers":[{"target":"rules.combat.regenDelayAfterExitSeconds","op":"add","value":-3}]}
+    },
+    {
+      "id": "deep_rest", "name": "回流", "kind": "passive",
+      "level": 5, "points": 1, "requires": ["fast_rest"],
+      "effect": {"modifiers":[{"target":"rules.combat.restRegenMaxManaPctPerSecond","op":"add","value":2}]}
+    },
+    {
+      "id": "flow", "name": "導流", "kind": "passive",
+      "level": 2, "points": 2, "requires": [],
+      "effect": {"modifiers":[{"target":"rules.player.efficiencyAtLevel1","op":"add","value":0.05}]}
+    },
+    {
+      "id": "phase_tuning", "name": "調相", "kind": "passive",
+      "level": 4, "points": 2, "requires": ["flow"],
+      "effect": {"modifiers":[{"target":"rules.combat.switchLockSeconds","op":"add","value":-0.4}]}
+    },
+    {
+      "id": "slots", "name": "拓池", "kind": "passive",
+      "level": 4, "points": 2, "requires": [],
+      "effect": {"poolCapacityBonus":1}
+    },
+    {
+      "id": "footwork", "name": "輕步", "kind": "passive",
+      "level": 2, "points": 1, "requires": [],
+      "effect": {"modifiers":[{"target":"rules.player.moveMps","op":"add","value":0.3}]}
+    },
+    {
+      "id": "meteor", "name": "金烏落羽", "kind": "spell",
+      "level": 5, "points": 3, "requires": ["scatter","guide"],
+      "effect": {"grantSpell":"meteor"}
+    },
+    {
+      "id": "guide", "name": "引光訣", "kind": "spell",
+      "level": 1, "points": 2, "requires": ["sun_orb"],
+      "effect": {"grantSpell":"guide"}
+    },
+    {
+      "id": "heal", "name": "煦光入懷", "kind": "spell",
+      "level": 2, "points": 2, "requires": ["steady_breath"],
+      "effect": {"grantSpell":"heal"}
+    },
+    {
+      "id": "pierce", "name": "貫日", "kind": "spell",
+      "level": 4, "points": 2, "requires": ["guide"],
+      "effect": {"grantSpell":"pierce"}
+    },
+    {
+      "id": "ring", "name": "日輪", "kind": "spell",
+      "level": 3, "points": 2, "requires": ["scatter"],
+      "effect": {"grantSpell":"ring"}
+    },
+    {
+      "id": "ward", "name": "陽衣", "kind": "spell",
+      "level": 1, "points": 1, "requires": ["sun_orb"],
+      "effect": {"grantSpell":"ward"}
+    },
+    {
+      "id": "freeze", "name": "停晷", "kind": "spell",
+      "level": 7, "points": 3, "requires": ["mark","phase_tuning"],
+      "effect": {"grantSpell":"freeze"}
+    },
+    {
+      "id": "seal", "name": "鎖月庭", "kind": "spell",
+      "level": 4, "points": 2, "requires": ["wide_field"],
+      "effect": {"grantSpell":"seal"}
+    },
+    {
+      "id": "star", "name": "晦星", "kind": "spell",
+      "level": 1, "points": 2, "requires": ["field"],
+      "effect": {"grantSpell":"star"}
+    },
+    {
+      "id": "gates", "name": "折徑雙門", "kind": "spell",
+      "level": 3, "points": 2, "requires": ["tracks"],
+      "effect": {"grantSpell":"gates"}
+    },
+    {
+      "id": "mark", "name": "返影印", "kind": "spell",
+      "level": 3, "points": 2, "requires": ["echo"],
+      "effect": {"grantSpell":"mark"}
+    },
+    {
+      "id": "echo", "name": "留影戲", "kind": "spell",
+      "level": 1, "points": 1, "requires": ["field"],
+      "effect": {"grantSpell":"echo"}
+    },
+    {
+      "id": "move_field", "name": "移宮", "kind": "spell",
+      "level": 4, "points": 2, "requires": ["wide_field"],
+      "effect": {"grantSpell":"move_field"}
+    },
+    {
+      "id": "meteor_refinement", "name": "廣羽", "kind": "refinement",
+      "level": 7, "points": 1, "requires": ["meteor"],
+      "effect": {"modifiers":[{"target":"spells.meteor.effects.barrage.impactRadiusM","op":"add","value":0.25}]}
+    },
+    {
+      "id": "guide_refinement", "name": "牽弧", "kind": "refinement",
+      "level": 3, "points": 1, "requires": ["guide"],
+      "effect": {"modifiers":[{"target":"spells.guide.effects.steer.turnDegPerSecond","op":"add","value":45}]}
+    },
+    {
+      "id": "heal_refinement", "name": "暖流", "kind": "refinement",
+      "level": 4, "points": 1, "requires": ["heal"],
+      "effect": {"modifiers":[{"target":"spells.heal.effects.healSelf.healthPerMana","op":"add","value":0.25}]}
+    },
+    {
+      "id": "pierce_refinement", "name": "餘芒", "kind": "refinement",
+      "level": 6, "points": 1, "requires": ["pierce"],
+      "effect": {"modifiers":[{"target":"spells.pierce.effects.piercing.retainPerHit","op":"add","value":0.15}]}
+    },
+    {
+      "id": "ring_refinement", "name": "遠輪", "kind": "refinement",
+      "level": 5, "points": 1, "requires": ["ring"],
+      "effect": {"modifiers":[{"target":"spells.ring.effects.ring.maxRadiusM","op":"add","value":1}]}
+    },
+    {
+      "id": "ward_refinement", "name": "厚暉", "kind": "refinement",
+      "level": 3, "points": 1, "requires": ["ward"],
+      "effect": {"modifiers":[{"target":"spells.ward.effects.nextHitGuard.baseReduction","op":"add","value":0.08}]}
+    },
+    {
+      "id": "freeze_refinement", "name": "延晷", "kind": "refinement",
+      "level": 9, "points": 1, "requires": ["freeze"],
+      "effect": {"modifiers":[{"target":"spells.freeze.effects.timeStop.baseSeconds","op":"add","value":0.3}]}
+    },
+    {
+      "id": "seal_refinement", "name": "月蝕", "kind": "refinement",
+      "level": 6, "points": 1, "requires": ["seal"],
+      "effect": {"modifiers":[{"target":"spells.seal.effects.enclosure.damagePerManaPerTick","op":"add","value":0.05}]}
+    },
+    {
+      "id": "star_refinement", "name": "留星", "kind": "refinement",
+      "level": 4, "points": 1, "requires": ["star"],
+      "effect": {"modifiers":[{"target":"spells.star.effects.stationaryOrb.durationSeconds","op":"add","value":1}]}
+    },
+    {
+      "id": "gates_refinement", "name": "遠門", "kind": "refinement",
+      "level": 5, "points": 1, "requires": ["gates"],
+      "effect": {"modifiers":[{"target":"spells.gates.effects.portalPair.maxSeparationM","op":"add","value":2}]}
+    },
+    {
+      "id": "mark_refinement", "name": "長契", "kind": "refinement",
+      "level": 5, "points": 1, "requires": ["mark"],
+      "effect": {"modifiers":[{"target":"spells.mark.effects.returnMark.baseDurationSeconds","op":"add","value":1}]}
+    },
+    {
+      "id": "echo_refinement", "name": "長影", "kind": "refinement",
+      "level": 3, "points": 1, "requires": ["echo"],
+      "effect": {"modifiers":[{"target":"spells.echo.effects.decoy.baseReplaySeconds","op":"add","value":0.6}]}
+    },
+    {
+      "id": "move_field_refinement", "name": "行宮", "kind": "refinement",
+      "level": 6, "points": 1, "requires": ["move_field"],
+      "effect": {"modifiers":[{"target":"spells.move_field.effects.shiftDomain.baseDistanceM","op":"add","value":1}]}
+    }
+  ]
+}
