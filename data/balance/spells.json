@@ -1,0 +1,112 @@
+{
+  "version": "0.1",
+  "defaults": { "castMoveMultiplier": 1.0, "extraLockSeconds": 0.0 },
+  "spells": {
+    "sun_orb": {
+      "name": "直線能量球", "school": "yang", "tier": "basic", "poolUnits": 0,
+      "manaPct": { "start": 24, "limit": 40 },
+      "castSeconds": 0.18,
+      "effects": {
+        "projectile": { "rangeM": 12, "speedMps": 12, "radiusM": 0.22, "damagePerMana": 1.5 },
+        "scatter": { "unlocked": false, "count": 3, "halfAngleDeg": 14, "costMultiplier": 1.5 }
+      }
+    },
+    "field": {
+      "name": "初階陰結界", "school": "yin", "tier": "basic", "poolUnits": 0,
+      "manaPct": { "start": 18, "limit": 20 },
+      "castSeconds": 0.40, "castMoveMultiplier": 0.7,
+      "effects": {
+        "domain": { "radiusM": 5, "durationBaseSeconds": 12, "eyes": 3, "eyeRadiusM": 0.35 },
+        "slow": { "baseFraction": 0.25, "limitFraction": 0.50 },
+        "tracks": { "unlocked": false, "trailBaseSeconds": 3 }
+      }
+    },
+    "meteor": {
+      "name": "金烏落羽", "school": "yang", "tier": "advanced", "poolUnits": 2,
+      "manaPct": { "start": 40, "limit": 58 },
+      "castSeconds": 0.55, "castMoveMultiplier": 0.50, "extraLockSeconds": 0.50,
+      "effects": {
+        "barrage": { "rangeM": 9, "count": 4, "patternRadiusM": 0.8, "impactRadiusM": 1.45, "firstDelaySeconds": 0.40, "intervalSeconds": 0.32, "damagePerOrbMana": 1.50 }
+      }
+    },
+    "guide": {
+      "name": "引光訣", "school": "yang", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 30, "limit": 48 },
+      "castSeconds": 0.20, "castMoveMultiplier": 0.85,
+      "effects": {
+        "projectile": { "rangeM": 16, "speedMps": 8, "radiusM": 0.28, "damagePerMana": 1.30 },
+        "steer": { "maxSeconds": 1.4, "turnDegPerSecond": 120, "moveMultiplier": 0.70 }
+      }
+    },
+    "heal": {
+      "name": "煦光入懷", "school": "yang", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 30, "limit": 46 },
+      "castSeconds": 0.75, "castMoveMultiplier": 0.45,
+      "effects": { "healSelf": { "healthPerMana": 1.25 } }
+    },
+    "pierce": {
+      "name": "貫日", "school": "yang", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 38, "limit": 55 },
+      "castSeconds": 0.80, "castMoveMultiplier": 0.0, "extraLockSeconds": 0.75,
+      "effects": {
+        "piercing": { "rangeM": 12, "widthM": 0.55, "speedMps": 24, "maxTargets": 3, "damagePerMana": 1.60, "retainPerHit": 0.70 }
+      }
+    },
+    "ring": {
+      "name": "日輪", "school": "yang", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 32, "limit": 50 },
+      "castSeconds": 0.28, "castMoveMultiplier": 0.65,
+      "effects": {
+        "ring": { "segments": 6, "maxRadiusM": 5, "expandMps": 5, "widthM": 0.50, "damagePerCastMana": 1.125 }
+      }
+    },
+    "ward": {
+      "name": "陽衣", "school": "yang", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 24, "limit": 39 },
+      "castSeconds": 0.25, "castMoveMultiplier": 0.85,
+      "effects": { "nextHitGuard": { "durationSeconds": 4, "baseReduction": 0.42, "maxReduction": 0.60 } }
+    },
+    "freeze": {
+      "name": "停晷", "school": "yin", "tier": "advanced", "poolUnits": 2,
+      "manaPct": { "start": 44, "limit": 62 },
+      "castSeconds": 0.40, "castMoveMultiplier": 0.40, "extraLockSeconds": 0.50,
+      "effects": { "timeStop": { "baseSeconds": 1.20, "maxSeconds": 1.80 } }
+    },
+    "seal": {
+      "name": "鎖月庭", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 38, "limit": 52 },
+      "castSeconds": 0.48, "castMoveMultiplier": 0.50,
+      "effects": { "enclosure": { "ticks": 4, "tickIntervalSeconds": 1.0, "damagePerManaPerTick": 0.25 } }
+    },
+    "star": {
+      "name": "晦星", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 36, "limit": 40 },
+      "castSeconds": 0.40, "castMoveMultiplier": 0.65,
+      "effects": { "stationaryOrb": { "placeRangeM": 7, "radiusM": 0.42, "durationSeconds": 5 } }
+    },
+    "gates": {
+      "name": "折徑雙門", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 26, "limit": 40 },
+      "castSeconds": 0.32, "castMoveMultiplier": 0.65,
+      "effects": { "portalPair": { "maxSeparationM": 6, "triggerRadiusM": 0.60, "baseDurationSeconds": 4, "usesPerPair": 1 } }
+    },
+    "mark": {
+      "name": "返影印", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 28, "limit": 42 },
+      "castSeconds": 0.30, "castMoveMultiplier": 0.80,
+      "effects": { "returnMark": { "rangeM": 6, "baseDurationSeconds": 4, "fallbackSearchM": 1 } }
+    },
+    "echo": {
+      "name": "留影戲", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 22, "limit": 36 },
+      "castSeconds": 0.24, "castMoveMultiplier": 0.85,
+      "effects": { "decoy": { "placeRangeM": 6, "baseReplaySeconds": 1.60 } }
+    },
+    "move_field": {
+      "name": "移宮", "school": "yin", "tier": "advanced", "poolUnits": 1,
+      "manaPct": { "start": 24, "limit": 36 },
+      "castSeconds": 0.30, "castMoveMultiplier": 0.70,
+      "effects": { "shiftDomain": { "baseDistanceM": 3, "transitSeconds": 0.80 } }
+    }
+  }
+}
