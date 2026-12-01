@@ -1,5 +1,5 @@
 {
-  "version": "0.1",
+  "version": "0.1.1",
   "defaults": { "castMoveMultiplier": 1.0, "extraLockSeconds": 0.0 },
   "spells": {
     "sun_orb": {
@@ -8,7 +8,7 @@
       "castSeconds": 0.18,
       "effects": {
         "projectile": { "rangeM": 12, "speedMps": 12, "radiusM": 0.22, "damagePerMana": 1.5 },
-        "scatter": { "unlocked": false, "count": 3, "halfAngleDeg": 14, "costMultiplier": 1.5 }
+        "scatter": { "unlocked": false, "count": 3, "halfAngleDeg": 14, "startCostMultiplier": 1.5 }
       }
     },
     "field": {

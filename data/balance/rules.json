@@ -1,5 +1,5 @@
 {
-  "version": "0.1",
+  "version": "0.1.1",
   "player": {
     "maxLevel": 10,
     "healthAtLevel1": 100,
@@ -30,7 +30,7 @@
   "combat": {
     "switchLockSeconds": 3.0,
     "globalRecoverySeconds": 0.30,
-    "masteryUsesAtHalfGrowth": 20,
+    "masteryUsesAtHalfGrowth": 32,
     "maxUtilityPowerRatio": 1.5,
     "combatRegenMaxManaPctPerSecond": 0.30,
     "regenDelayAfterExitSeconds": 10,

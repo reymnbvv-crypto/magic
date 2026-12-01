@@ -3,6 +3,8 @@
 import json
 from collections import Counter
 from fractions import Fraction
+from itertools import repeat
+from math import log2
 from pathlib import Path
 
 
@@ -68,24 +70,65 @@ def check_learning(rules, spells, tree):
     print(f"技能樹 {len(nodes)} 個可達節點。主進度 {main_points} 點、探索 {side_points} 點、全樹 {total_cost} 點。")
 
 
-def mana_cost(spell, mana_max, uses, half_growth):
-    start = spell["manaPct"]["start"]
-    growth = spell["manaPct"]["limit"] - start
-    percent = start + growth * Fraction(uses, uses + half_growth)
-    return max(1, int(mana_max * percent / 100))
+def mana_cost(spell, mana_max, uses, half_growth, *, start_multiplier=1):
+    start = spell["manaPct"]["start"] * start_multiplier
+    limit = spell["manaPct"]["limit"]
+    # 對數取近似值，其後保留小數精度，扣費與比較共用同一數值。
+    log_growth = Fraction(log2(1 + Fraction(uses, half_growth)))
+    percent = start + (limit - start) * log_growth / (1 + log_growth)
+    return mana_max * percent / 100
 
 
-def affordable_orbs(spell, mana_max, efficiency, uses, half_growth):
+def affordable_costs(spells, sequence, mana_max, starting_uses, half_growth):
+    """滿魔起手，依序結算付得起的施法。各招只增加自己的使用次數。"""
     mana_left = mana_max
-    casts = []
-    while True:
-        cost = mana_cost(spell, mana_max, uses, half_growth)
+    uses_by_spell = starting_uses.copy()
+    costs = []
+    for key in sequence:
+        uses = uses_by_spell.get(key, 0)
+        cost = mana_cost(spells[key], mana_max, uses, half_growth)
         if cost > mana_left:
-            return casts
-        damage = cost * spell["effects"]["projectile"]["damagePerMana"] * efficiency
-        casts.append((cost, damage))
+            break
+        costs.append(cost)
         mana_left -= cost
-        uses += 1
+        uses_by_spell[key] = uses + 1
+    return costs
+
+
+def check_mastery(rules, spells):
+    player = rules["player"]
+    half = rules["combat"]["masteryUsesAtHalfGrowth"]
+    assert half > 0 and player["manaPerLevel"] > 0, "熟練半程與每級魔力成長須為正"
+    maxima = [
+        player["manaAtLevel1"] + (level - 1) * player["manaPerLevel"]
+        for level in range(1, player["maxLevel"] + 1)
+    ]
+    samples = (0, 1, half, 2 * half, 3 * half, 1_000_000 * half)
+    for key, spell in spells.items():
+        limit = Fraction(spell["manaPct"]["limit"], 100)
+        multipliers = [1]
+        if "scatter" in spell["effects"]:
+            multipliers.append(spell["effects"]["scatter"]["startCostMultiplier"])
+        for multiplier in multipliers:
+            start = Fraction(spell["manaPct"]["start"] * multiplier, 100)
+            assert 0 < start < limit <= 1, (key, "起始費率須低於該技能上界")
+            rates = [mana_cost(spell, 1, x, half, start_multiplier=multiplier) for x in samples]
+            fresh, once, halfway, twice, triple, veteran = rates
+            assert fresh == start and halfway == (start + limit) / 2, key
+            assert triple == start + (limit - start) * Fraction(2, 3), key
+            assert fresh < once < limit and fresh < halfway < twice < triple < veteran < limit, key
+            assert halfway - fresh > twice - halfway > triple - twice, (key, "熟練增幅應逐漸遞減")
+            for mana_max in maxima:
+                costs = [mana_cost(spell, mana_max, x, half, start_multiplier=multiplier) for x in samples]
+                assert costs == [mana_max * rate for rate in rates], (key, mana_max, "費用須隨上限同比例成長")
+
+    print(f"{len(spells)} 招逐一驗算第 1–{len(maxima)} 級耗魔、熟練增幅及各招上界。"
+          f"每招成功施放 {half} 次後達到起始與上界的中點。")
+    sequence = ("field", "star", "sun_orb")
+    mixed = affordable_costs(spells, sequence, maxima[-1], {"field": half, "sun_orb": half}, half)
+    assert mixed == [mana_cost(spells[key], maxima[-1], x, half) for key, x in zip(sequence, (half, 0, half))]
+    amounts = "、".join(f"{float(cost):.2f}" for cost in mixed)
+    print(f"第 {len(maxima)} 級，展界／晦星／陽球各已用 {half}／0／{half} 次，連段各扣 {amounts}。")
 
 
 def check_encounters(rules, spells, defaults):
@@ -96,24 +139,26 @@ def check_encounters(rules, spells, defaults):
     for enemy in enemies.values():
         assert set(enemy["spells"]) <= spells.keys(), enemy["id"]
     for key, spell in spells.items():
-        start, limit = (spell["manaPct"][field] for field in ("start", "limit"))
-        assert 0 < start <= limit <= 100 and spell["castSeconds"] > 0, key
+        assert spell["castSeconds"] > 0, key
         assert (spell["tier"] == "basic") == (spell["poolUnits"] == 0), key
 
     orb = spells["sun_orb"]
+    orb_damage_per_mana = orb["effects"]["projectile"]["damagePerMana"]
     base_mana = player["manaAtLevel1"]
     base_efficiency = player["efficiencyAtLevel1"]
-    for uses in (0, 20, 60):
-        shots = affordable_orbs(orb, base_mana, base_efficiency, uses, half)
-        print(f"初階陽球從 {uses} 次起算，滿魔可連放 {len(shots)} 顆，各耗 {[c for c, _ in shots]}。")
+    for level, uses in ((1, 0), (5, 20), (player["maxLevel"], 60)):
+        mana_max = base_mana + (level - 1) * player["manaPerLevel"]
+        costs = affordable_costs(spells, repeat("sun_orb"), mana_max, {"sun_orb": uses}, half)
+        amounts = "、".join(f"{float(cost):.2f}" for cost in costs)
+        print(f"第 {level} 級滿魔 {mana_max}，陽球從 {uses} 次起可連放 {len(costs)} 顆，各耗 {amounts}。")
 
     guard = enemies["guard"]
     early = regions["early"]
     guard_mana = int(guard["mana"] * early["enemyVitalityScale"] + Fraction(1, 2))
-    retaliation = affordable_orbs(orb, guard_mana, guard["efficiency"], early["enemyStartingUses"], half)
+    retaliation = affordable_costs(spells, repeat("sun_orb"), guard_mana, {"sun_orb": early["enemyStartingUses"]}, half)
     health_left = player["healthAtLevel1"]
-    for hits, (_, damage) in enumerate(retaliation, start=1):
-        health_left -= damage
+    for hits, cost in enumerate(retaliation, start=1):
+        health_left -= cost * orb_damage_per_mana * guard["efficiency"]
         if health_left <= 0:
             print(f"滿血開局角色連吃守衛 {hits} 發陽球後倒下。")
             break
@@ -128,23 +173,24 @@ def check_encounters(rules, spells, defaults):
         mana_max = base_mana + (level - 1) * player["manaPerLevel"]
         efficiency = base_efficiency + (level - 1) * player["efficiencyPerLevel"]
         health = int(enemy["health"] * regions[region_id]["enemyVitalityScale"] + Fraction(1, 2))
-        casts = affordable_orbs(orb, mana_max, efficiency, uses, half)
+        costs = affordable_costs(spells, repeat("sun_orb"), mana_max, {"sun_orb": uses}, half)
         total_damage, spent = 0, 0
-        for index, (cost, damage) in enumerate(casts, start=1):
+        for index, cost in enumerate(costs, start=1):
+            damage = cost * orb_damage_per_mana * efficiency
             if index == 2 and enemy_id == "warden":
                 damage *= enemy["openingHitMultiplier"]
             total_damage += damage
             spent += cost
             if total_damage >= health:
                 print(f"第 {level} 級對{enemy['name']}（生命 {health}），{index} 發命中，"
-                      f"傷害 {float(total_damage):.2f}，剩餘魔力 {mana_max - spent}。")
+                      f"傷害 {float(total_damage):.2f}，剩餘魔力 {float(mana_max - spent):.2f}。")
                 break
         else:
             raise AssertionError(f"第 {level} 級以一條魔力無法完成 {enemy['name']} 情境")
 
-    combo = [spells[key] for key in ("field", "star", "sun_orb")]
-    assert sum(spell["manaPct"]["limit"] for spell in combo) <= 100, "熟練後整條魔力不足以自引晦星"
-    field_cost, star_cost, orb_cost = [mana_cost(spell, base_mana, 0, half) for spell in combo]
+    combo = ("field", "star", "sun_orb")
+    assert sum(spells[key]["manaPct"]["limit"] for key in combo) <= 100, "熟練後整條魔力不足以自引晦星"
+    field_cost, star_cost, orb_cost = affordable_costs(spells, combo, base_mana, {}, half)
     amount = star_cost + orb_cost
     blast = rules["annihilation"]
     radius = min(blast["maxRadiusM"], blast["baseRadiusM"] + blast["radiusMPerMana"] * amount)
@@ -169,4 +215,5 @@ if __name__ == "__main__":
     tree = read_data("learning.json")
     assert rules["version"] == spell_data["version"] == tree["version"], "資料版本不一致"
     check_learning(rules, spell_data["spells"], tree)
+    check_mastery(rules, spell_data["spells"])
     check_encounters(rules, spell_data["spells"], spell_data["defaults"])
