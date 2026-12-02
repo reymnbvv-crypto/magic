@@ -1,0 +1,6 @@
+{
+  "name": "eclipse-court",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tests/*.test.js", "build": "python3 tools/build_arena.py" }
+}
