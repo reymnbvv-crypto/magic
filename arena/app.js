@@ -1,6 +1,6 @@
-import { advance, clamp, costFor, startCast, stepDodge, unavailable } from "../combat/core.js";
+import { advance, assistedAim, clamp, costFor, gateSiteError, heading, startCast, stepDodge, unavailable } from "../combat/core.js";
 import { enemyTurn } from "../combat/enemy-ai.js";
-import { buildBudget, choices, court, initialBuild, judgeExhaustion, makeDuel, playable } from "./duel.js";
+import { buildBudget, court, initialBuild, judgeExhaustion, loadoutChoices, makeDuel } from "./duel.js";
 import { drawCourt, paintGlyphs } from "./art.js";
 
 const $ = (id) => document.getElementById(id);
@@ -12,9 +12,18 @@ const copy = {
   field: "腳下展開減速結界。三個實體界眼各維持一側，站在有效區域內才可用高階陰術。",
   star: "在瞄準位置留下晦星。等待換系熔斷結束，再用陽球引爆。",
   ward: "以陽光護身，減輕下一次命中的傷害。也可抵擋湮滅爆炸。",
-  guide: "按住施法鍵後移動準星，引導陽球轉向；放手後沿目前方向直飛。",
+  guide: "按住施法鍵後移動準星，引導陽球轉向。放手後沿目前方向直飛。",
   scatter: "學會後按 F 或「切換球形」在單球與三球扇射間切換。共用陽球熟練度。",
-  gates: "結界師可在有效域內設一對門紋。第一顆穿過入口的實體球從出口改向飛出。",
+  meteor: "指定地面，四顆陽球依序轟擊落點。每顆都可能單獨與陰術湮滅。",
+  heal: "凝聚暖光回復自己的生命。施法期間移動較慢，回復量由耗魔與效率決定。",
+  pierce: "站定蓄力後發出一道直線光芒。每次貫穿都會減弱，碰上實體陰術就會截斷。",
+  ring: "從腳下放出向外擴張的日輪。被陰術攔截的弧段會留下缺口。",
+  freeze: "停住飛行中的法術、敵人與所有計時。這段時間你只能步行換位。",
+  seal: "以暗幕封住結界邊緣，持續傷害域內對手。雙方都能從被擊破的扇區離開。",
+  gates: "依序點入口、出口與出射方向。第一顆入門的球會改道。按 J 或「瞄準對手」可自動設門。",
+  mark: "瞄準有效結界內的對手留下印記。對方下次成功施法後回到原處，已發出的法術繼續前進。",
+  echo: "在有效結界內選一處空地。影身重演你剛才的移動與施法，可誘使對手朝它出手。",
+  move_field: "指定方向平移結界。界眼、封界與缺口一起移動，施法者需要自行跟上。",
 };
 const tactics = {
   guard: "善用陽衣抵擋第一擊，再以直線陽球反擊。利用石柱躲開他的射線。",
@@ -23,9 +32,11 @@ const tactics = {
 const storageKey = "eclipse-court.play.v1";
 const defaultProfile = () => ({ enemy: "guard", build: [...initialBuild], uses: {}, sound: false });
 let data,
+  playable,
+  choices,
   sim,
   profile = defaultProfile(),
-  debug = { level: 1, region: "early", uses: {}, enemy: "guard", build: [...initialBuild] };
+  debug = { level: 1, region: "early", uses: {}, enemy: "guard", testSpell: "", build: [...initialBuild] };
 let mode = "play",
   screen = "lobby",
   page = "",
@@ -36,7 +47,7 @@ let previous = 0,
   lastHud = 0,
   noticeUntil = 0,
   soundContext,
-  draft,
+  gateDraft = null,
   roundConfig;
 let holdKey = "",
   stickId = null;
@@ -86,6 +97,8 @@ function getConfig() {
     uses: { ...c.uses },
     level: mode === "debug" ? c.level : 1,
     region: mode === "debug" ? c.region : "early",
+    debug: mode === "debug",
+    testSpell: mode === "debug" ? c.testSpell : "",
   };
 }
 function sound(kind) {
@@ -129,6 +142,7 @@ function setDialog(id, title, html) {
   $("modal-body").innerHTML = html;
   paintGlyphs(modal);
   if (!modal.open) modal.showModal();
+  modal.scrollTop = 0;
 }
 function dismiss() {
   const last = page;
@@ -190,12 +204,14 @@ function renderBar() {
 }
 function selectSpell(k) {
   if (!sim.actors[0].spells.includes(k)) return;
+  if (k !== selection) gateDraft = null;
   selection = k;
+  if (playing() && k === "gates") message("點選入口，或用 J 自動設門");
   hud();
   sound("select");
 }
 function toggleShape() {
-  if (!selectedConfig().build.includes("scatter") || sim.actors[0].cast) return;
+  if (!selectedConfig().build.includes("scatter") || sim.actors[0].cast || sim.freeze) return;
   sim.actors[0].scatter = !sim.actors[0].scatter;
   $("shape").textContent = "切換球形 · " + (sim.actors[0].scatter ? "三球" : "單球") + "（F）";
   hud();
@@ -245,7 +261,7 @@ function lobby() {
     b.classList.toggle("chosen", on);
     b.setAttribute("aria-pressed", String(on));
   }
-  $("tactic").textContent = tactics[c.enemy];
+  $("tactic").textContent = c.testSpell ? "本場對手會先嘗試「" + spellName(c.testSpell) + "」，之後使用陽球。" : tactics[c.enemy];
   $("start").querySelector("span").textContent = mode === "debug" ? "開始調試對決" : "進入對決";
   renderBar();
   drawCourt(canvas, sim, false, 0);
@@ -279,6 +295,7 @@ function resetInput() {
   touchMove = { x: 0, y: 0 };
   stickId = null;
   holdKey = "";
+  gateDraft = null;
   $("stick").firstElementChild.style.transform = "";
   if (sim) {
     sim.actors[0].guiding = false;
@@ -292,7 +309,25 @@ function castAt(point, source) {
   p.aim = { x: point.x, y: point.y };
   p.holding = true;
   holdKey = source;
-  const reason = startCast(sim, p, selection, p.aim);
+  let target = p.aim;
+  if (selection === "gates" && source === "pointer") {
+    const blocked = unavailable(sim, p, selection);
+    if (blocked) { gateDraft = null; message(blocked); return; }
+    if (!gateDraft?.exit) {
+      const reason = gateSiteError(sim, p, target, gateDraft);
+      if (reason) { message(reason); return; }
+      if (gateDraft) gateDraft.exit = target;
+      else gateDraft = { ...target };
+      message(gateDraft.exit ? "點選出口朝向" : "點選出口位置");
+      return;
+    }
+    target = { ...gateDraft, angle: heading(gateDraft.exit, target) };
+    gateDraft = null;
+  } else if (source !== "pointer") {
+    target = assistedAim(sim, p, selection, point);
+    gateDraft = null;
+  }
+  const reason = startCast(sim, p, selection, target);
   if (reason) message(reason);
   hud();
 }
@@ -335,7 +370,10 @@ function movement() {
   };
 }
 function dodge() {
-  if (playing() && !stepDodge(sim, sim.actors[0], movement())) message("步閃尚未恢復");
+  if (playing()) {
+    gateDraft = null;
+    if (!stepDodge(sim, sim.actors[0], movement())) message(sim.freeze ? "時間停滯中，只能步行換位" : "步閃尚未恢復");
+  }
 }
 function pause() {
   if (!playing()) return;
@@ -399,24 +437,35 @@ function showHelp() {
   setDialog(
     "help",
     "操作指南",
-    '<ul class="help-list"><li><b>移動與步閃</b>　WASD 或方向鍵移動，空白鍵朝移動方向步閃。</li><li><b>選術與施放</b>　按 1–4 或點術式卡，左鍵在場上瞄準施放，J 鍵直接瞄準對手。</li><li><b>陰陽換系</b>　成功施放會封住另一系 3 秒。展界後站在有效範圍內即可施放晦星。</li><li><b>觸控</b>　拖曳方向盤移動，點場地施法。「瞄準對手」會朝對手施放。</li><li><b>暫停</b>　按 Esc、P 或場地上的暫停鍵。雙方耗盡攻擊所需魔力、在場法術消散 3 秒後以平局收場。</li></ul>',
+    '<ul class="help-list"><li><b>移動與步閃</b>　WASD 或方向鍵移動，空白鍵步閃。</li><li><b>選術與施放</b>　按卡上的數字或點卡選術，左鍵瞄準施放，J 鍵自動瞄準。</li><li><b>陰陽換系</b>　施法後會暫時封住另一系。七招高階陰術都要在自己的有效結界內發動。</li><li><b>折徑雙門</b>　依序點選入口、出口與方向，改選術式即可取消。J 鍵也可自動設門。</li><li><b>觸控</b>　拖曳方向盤移動，點場地施法。「瞄準對手」可自動選點。</li><li><b>暫停</b>　按 Esc、P 或場上的暫停鍵。雙方魔力耗盡且場上攻擊消散後，會以平局收場。</li></ul>',
   );
 }
 function showCodex() {
   if (!data || screen !== "lobby") return;
   const s = sim,
     p = s.actors[0];
-  const body = [...playable, "gates"]
+  const body = playable
     .map((key) => {
       const sp = data.spells[key],
         cost = costFor(s, p, key);
-      const duration = sp.effects.stationaryOrb?.durationSeconds ?? sp.effects.nextHitGuard?.durationSeconds;
+      const e = sp.effects, details = [];
+      const physical = e.domain || e.enclosure || e.shiftDomain ? "界眼為實體" :
+        e.projectile || e.barrage || e.piercing || e.ring || e.stationaryOrb ? "實體" : "非實體";
+      const duration = e.stationaryOrb?.durationSeconds ?? e.nextHitGuard?.durationSeconds ?? e.domain?.durationBaseSeconds ??
+        e.timeStop?.baseSeconds ?? e.portalPair?.baseDurationSeconds ?? e.returnMark?.baseDurationSeconds ??
+        e.decoy?.baseReplaySeconds;
+      if (duration) details.push("基礎時長 " + duration + " 秒");
+      if (e.barrage) details.push(e.barrage.count + " 個落點，間隔 " + e.barrage.intervalSeconds + " 秒");
+      if (e.piercing) details.push("最多穿過 " + e.piercing.maxTargets + " 人");
+      if (e.ring) details.push(e.ring.segments + " 段光弧，半徑 " + e.ring.maxRadiusM + " 公尺");
+      if (e.enclosure) details.push("每 " + e.enclosure.tickIntervalSeconds + " 秒一次，共 " + e.enclosure.ticks + " 次");
+      if (e.shiftDomain) details.push("基礎移動 " + e.shiftDomain.baseDistanceM + " 公尺");
       return (
         '<div class="entry">' +
         sigil(key) +
         "<div><strong>" +
         sp.name +
-        "</strong><p>" +
+        "</strong> · " + (sp.school === "yin" ? "陰術" : "陽術") + " · " + physical + "<p>" +
         copy[key] +
         "</p><p>使用 " +
         (p.uses[key] || 0) +
@@ -425,7 +474,8 @@ function showCodex() {
         " · 上界 " +
         sp.manaPct.limit +
         "%" +
-        (duration ? " · 存續 " + duration + " 秒" : "") +
+        " · " + sp.poolUnits + " 格 · 起手 " + sp.castSeconds + " 秒" +
+        (details.length ? " · " + details.join(" · ") : "") +
         "</p></div></div>"
       );
     })
@@ -433,70 +483,78 @@ function showCodex() {
   setDialog(
     "codex",
     "術式典籍",
-    '<p class="intro">依目前等級與各招熟練度試算。折徑雙門為結界師的敵方招式。</p><div class="list">' +
+    '<p class="intro">收錄兩招初階與十三招高階術式，耗魔依目前等級與各招熟練度試算。</p><div class="list">' +
       body +
       "</div>",
   );
 }
-function editBuild() {
-  if (!data || screen !== "lobby") return;
-  draft = [...selectedConfig().build];
-  paintBuild();
+function pickerMarkup(isDebug) {
+  const groups = [
+    ["高階陽術", choices.filter(k => data.spells[k]?.school === "yang")],
+    ["高階陰術", choices.filter(k => data.spells[k]?.school === "yin")],
+    ["初階形態", ["scatter"]],
+  ];
+  const sections = groups.map(([title, ids]) => {
+    const cards = ids.map(k => {
+      const units = data.spells[k]?.poolUnits ?? 0;
+      const price = units + " 格" + (isDebug ? "" : " · " + node(k).points + " 點");
+      return `<button type="button" class="entry" data-pick="${k}" title="${copy[k]}" aria-describedby="pick-detail" aria-pressed="false">
+        ${sigil(k)}<span><strong>${spellName(k)}</strong><small>${price}</small></span><span class="mark" aria-hidden="true"></span></button>`;
+    }).join("");
+    return `<section aria-label="${title}"><h3>${title}</h3><div class="pick-grid">${cards}</div></section>`;
+  }).join("");
+  return `<div class="pool-editor"><div class="pool-head"><h3>本場配招</h3><button type="button" id="clear-build" class="text-button">清空配招</button></div>
+    <p class="intro">陽球與陰結界隨身攜帶。${isDebug ? "調試可借用全部高階術式，依本場等級計算技能池格數。" : "選擇要在本場學習並攜帶的術式。"}</p>
+    ${sections}<p id="pick-detail" class="intro"></p></div>`;
 }
-function paintBuild() {
-  const budget = buildBudget(data, draft);
-  const list = choices
-    .map(
-      (key) =>
-        '<button class="entry ' +
-        (draft.includes(key) ? "selected" : "") +
-        '" data-pick="' +
-        key +
-        '" aria-pressed="' +
-        draft.includes(key) +
-        '">' +
-        sigil(key) +
-        "<span><strong>" +
-        spellName(key) +
-        "</strong> · " +
-        node(key).points +
-        " 點<p>" +
-        copy[key] +
-        '</p></span><span class="mark">' +
-        (draft.includes(key) ? "✓" : "＋") +
-        "</span></button>",
-    )
-    .join("");
-  setDialog(
-    "build",
-    "調整配招",
-    '<p class="intro">陽球與陰結界隨身攜帶。學習點 ' +
-      budget.points +
-      " / " +
-      budget.maxPoints +
-      "，高階術式槽 " +
-      budget.slots +
-      " / " +
-      budget.maxSlots +
-      '。</p><div class="list">' +
-      list +
-      '</div><p id="budget-error" class="error" role="status"></p><button id="build-save" class="primary">套用配招</button>',
-  );
-  for (const b of modal.querySelectorAll("[data-pick]"))
-    b.onclick = () => {
-      const k = b.dataset.pick,
-        next = draft.includes(k) ? draft.filter((id) => id !== k) : [...draft, k];
-      if (!buildBudget(data, next).valid) {
-        $("budget-error").textContent = "點數或術式槽不足，請先卸下一項。";
+function pickerFooter(action) {
+  return `<div class="picker-footer"><div><strong id="pool-budget"></strong><p id="budget-error" class="error" role="status"></p></div>
+    <button id="build-save" type="submit" class="primary">${action}</button></div>`;
+}
+function bindPicker(initial, options) {
+  let picked = [...initial];
+  const sync = () => {
+    const settings = options(), b = buildBudget(data, picked, settings);
+    $("pool-budget").textContent = "技能池 " + b.slots + " / " + b.maxSlots + " 格" +
+      (settings.debug ? "" : " · 學習點 " + b.points + " / " + b.maxPoints);
+    $("build-save").disabled = !b.valid;
+    $("budget-error").textContent = b.valid ? "" : "此等級的技能池容量不足，請卸下術式。";
+    for (const button of modal.querySelectorAll("[data-pick]")) {
+      const on = picked.includes(button.dataset.pick);
+      button.classList.toggle("selected", on);
+      button.setAttribute("aria-pressed", String(on));
+      button.querySelector(".mark").textContent = on ? "✓" : "＋";
+    }
+  };
+  for (const button of modal.querySelectorAll("[data-pick]")) {
+    const describe = () => { $("pick-detail").textContent = spellName(button.dataset.pick) + "　" + copy[button.dataset.pick]; };
+    button.onfocus = describe;
+    button.onclick = () => {
+      describe();
+      const key = button.dataset.pick, removing = picked.includes(key);
+      const next = removing ? picked.filter(id => id !== key) : [...picked, key];
+      if (!removing && !buildBudget(data, next, options()).valid) {
+        $("budget-error").textContent = options().debug ? "技能池格數不足，請先卸下一招。" : "學習點或技能池格數不足，請先卸下一項。";
         return;
       }
-      draft = next;
-      paintBuild();
-      modal.querySelector('[data-pick="' + k + '"]').focus();
+      picked = next;
+      sync();
     };
-  $("build-save").onclick = () => {
-    selectedConfig().build = [...draft];
-    if (mode === "play") save();
+  }
+  $("clear-build").onclick = () => { picked = []; sync(); };
+  sync();
+  return { sync, read: () => [...picked] };
+}
+function editBuild() {
+  if (!data || screen !== "lobby") return;
+  const isDebug = mode === "debug";
+  setDialog("build", "調整配招", '<form id="build-form">' + pickerMarkup(isDebug) + pickerFooter("套用配招") + '</form>');
+  const picks = bindPicker(selectedConfig().build, () => ({ level: isDebug ? debug.level : 1, debug: isDebug }));
+  $("build-form").onsubmit = e => {
+    e.preventDefault();
+    if ($("build-save").disabled) return;
+    selectedConfig().build = picks.read();
+    if (!isDebug) save();
     lobby();
   };
 }
@@ -504,47 +562,30 @@ function editDebug() {
   if (!data || screen !== "lobby") return;
   if (mode !== "debug") debug.enemy = profile.enemy;
   const input = (id, v, max, min = 0) =>
-    '<input name="' +
-    id +
-    '" type="number" step="1" min="' +
-    min +
-    '" max="' +
-    max +
-    '" value="' +
-    v +
-    '" required>';
-  const fields = playable
-    .map((k) => "<label>" + spellName(k) + "使用次數" + input(k, debug.uses[k] || 0, 1000000000) + "</label>")
-    .join("");
-  const rs = data.rules.world.regions
-    .map(
-      (r) =>
-        '<option value="' +
-        r.id +
-        '" ' +
-        (r.id === debug.region ? "selected" : "") +
-        ">" +
-        r.name +
-        "</option>",
-    )
-    .join("");
-  setDialog(
-    "debug",
-    "調試台",
-    '<p class="intro">固定開場數值再試同一場對決。調試的施法次數獨立於遊玩紀錄。</p><form id="debug-form"><div class="formrows"><label>角色等級' +
-      input("level", debug.level, data.rules.player.maxLevel, 1) +
-      '</label><label>敵人區域強度<select name="region">' +
-      rs +
-      "</select></label>" +
-      fields +
-      '</div><button class="primary">套用調試條件</button></form>',
-  );
-  $("debug-form").onsubmit = (e) => {
+    `<input name="${id}" type="number" step="1" min="${min}" max="${max}" value="${v}" required>`;
+  const fields = playable.map(k =>
+    "<label>" + spellName(k) + "使用次數" + input(k, debug.uses[k] || 0, 1000000000) + "</label>").join("");
+  const option = (key, label, value) => `<option value="${key}" ${key === value ? "selected" : ""}>${label}</option>`;
+  const regions = data.rules.world.regions.map(r => option(r.id, r.name, debug.region)).join("");
+  const tests = [option("", "沿用對手原本招式", debug.testSpell),
+    ...playable.map(k => option(k, spellName(k), debug.testSpell))].join("");
+  setDialog("debug", "調試台", `<p class="intro">固定雙方條件重試同一場。調試的施法次數獨立於遊玩紀錄。</p>
+    <form id="debug-form"><div class="formrows"><label>角色等級${input("level", debug.level, data.rules.player.maxLevel, 1)}</label>
+    <label>敵人區域強度<select name="region">${regions}</select></label>
+    <label>對手試招<select name="testSpell">${tests}</select></label></div>
+    ${pickerMarkup(true)}<details class="mastery"><summary>逐招熟練度</summary><div class="formrows">${fields}</div></details>
+    ${pickerFooter("套用調試條件")}</form>`);
+  const form = $("debug-form");
+  const settings = () => ({ level: number(form.elements.level.value, 1, data.rules.player.maxLevel), debug: true });
+  const picks = bindPicker(debug.build, settings);
+  form.elements.level.oninput = picks.sync;
+  form.onsubmit = e => {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    debug.level = Number(f.get("level"));
-    debug.region = f.get("region");
-    debug.uses = cleanUses(Object.fromEntries(f));
+    const build = picks.read();
+    if (!buildBudget(data, build, settings()).valid) { picks.sync(); return; }
+    const f = new FormData(form);
+    debug = { ...debug, level: settings().level, region: f.get("region"), testSpell: f.get("testSpell"),
+      build, uses: cleanUses(Object.fromEntries(f)) };
     mode = "debug";
     lobby();
   };
@@ -560,7 +601,7 @@ window.addEventListener("keydown", (e) => {
     else if (e.code === "Space") dodge();
     else if (e.code === "KeyJ") castAt(sim.actors[1], "key");
     else if (e.code === "KeyF") toggleShape();
-    else if (/^Digit[1-4]$/.test(e.code)) selectSpell(sim.actors[0].spells[Number(e.code.slice(-1)) - 1]);
+    else if (/^Digit[1-9]$/.test(e.code)) selectSpell(sim.actors[0].spells[Number(e.code.slice(-1)) - 1]);
   } else if (screen === "paused" && e.code === "KeyP" && !e.repeat) dismiss();
 });
 window.addEventListener("keyup", (e) => {
@@ -598,12 +639,13 @@ stick.onlostpointercapture = () => {
   stick.firstElementChild.style.transform = "";
 };
 $("touch-dodge").onclick = dodge;
-$("touch-cast").onpointerdown = (e) => {
+$("touch-cast").addEventListener("pointerdown", (e) => {
   e.preventDefault();
   e.currentTarget.setPointerCapture(e.pointerId);
   castAt(sim.actors[1], "touch");
-};
-$("touch-cast").onlostpointercapture = () => releaseHold("touch");
+});
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"])
+  $("touch-cast").addEventListener(type, () => releaseHold("touch"));
 $("pause").onclick = pause;
 $("help").onclick = showHelp;
 $("audio").onclick = () => {
@@ -656,10 +698,11 @@ function frame(now) {
       hud();
       lastHud = now;
     }
-    if (now > noticeUntil) $("notice").textContent = "";
+    if (gateDraft && gateSiteError(sim, sim.actors[0], gateDraft)) gateDraft = null;
+    if (now > noticeUntil) $("notice").textContent = gateDraft ? (gateDraft.exit ? "點選出口朝向" : "點選出口位置") : "";
   }
   if (sim && (screen === "fight" || screen === "lobby" || screen === "result"))
-    drawCourt(canvas, sim, screen === "fight", screen === "lobby" ? now / 1000 : sim.time);
+    drawCourt(canvas, sim, screen === "fight", screen === "lobby" ? now / 1000 : sim.time, gateDraft);
   requestAnimationFrame(frame);
 }
 paintGlyphs();
@@ -673,6 +716,8 @@ try {
     }),
   );
   data = { rules, ...book, learning };
+  playable = Object.keys(data.spells);
+  choices = loadoutChoices(data);
   restore();
   audioButton();
   lobby();
