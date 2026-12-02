@@ -2,5 +2,10 @@
   "name": "eclipse-court",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test tests/*.test.js", "build": "python3 tools/build_arena.py" }
+  "scripts": {
+    "dev": "python3 tools/serve_arena.py",
+    "test": "node --test tests/*.test.js",
+    "build": "python3 tools/build_arena.py",
+    "publish:pages": "python3 tools/publish_arena.py"
+  }
 }
