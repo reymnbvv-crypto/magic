@@ -815,6 +815,55 @@ dialog::backdrop {
   margin-left: auto;
   color: var(--gold);
 }
+dialog:has(.pool-editor) {
+  width: min(94vw, 690px);
+  overscroll-behavior: contain;
+}
+.pool-head, .picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pool-head h3, .pool-editor section h3 {
+  margin: 0;
+  font: 600 1rem var(--serif);
+}
+.pool-editor section h3 {
+  margin: 14px 0 6px;
+  color: var(--soft);
+}
+.pool-editor .intro { margin: 4px 0; }
+.pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.pick-grid .entry { min-width: 0; gap: 7px; padding: 7px; }
+.pick-grid .entry:hover { border-color: var(--gold2); }
+.pick-grid .sigil { width: 32px; height: 32px; }
+.pick-grid small { display: block; color: var(--soft); font-size: .8rem; }
+.picker-footer {
+  position: sticky;
+  bottom: -23px;
+  padding: 12px 0;
+  margin-top: 12px;
+  background: #142025;
+  border-top: 1px solid #536064;
+}
+.picker-footer strong { font-size: .9rem; font-weight: 550; }
+.picker-footer .primary { width: auto; min-width: 8em; margin: 0; }
+.picker-footer .error { min-height: 0; margin: 0; }
+.mastery { margin: 15px 0; color: var(--soft); }
+.mastery summary { cursor: pointer; padding: 6px 0; }
+.spellbar:has(.slot:nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 570px) {
+  .pick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .picker-footer { flex-wrap: wrap; }
+}
+@media (max-width: 360px) {
+  .pick-grid .sigil { display: none; }
+}
 .actions {
   display: flex;
   gap: 10px;
