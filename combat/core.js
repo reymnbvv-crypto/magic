@@ -47,7 +47,7 @@ export function createCombat(balance, world, player, enemy) {
     stats: { casts: 0, hits: 0, intercepts: 0, selfDamage: 0 }
   });
   return { balance, world, actors: [makeActor(player), makeActor(enemy)], time: 0,
-    balls: [], stars: [], effects: [], events: [], result: null, engaged: true,
+    balls: [], stars: [], meteors: [], rings: [], effects: [], events: [], result: null, engaged: true,
     outsideSince: null, exitedAt: 0, nextId: 1 };
 }
 
@@ -152,6 +152,30 @@ function release(s, a) {
   } else if (e.nextHitGuard) {
     const w = e.nextHitGuard;
     a.ward = { end: s.time + w.durationSeconds, reduction: Math.min(w.maxReduction, w.baseReduction * power) };
+  } else if (e.healSelf) {
+    a.hp = Math.min(a.maxHp, a.hp + cost * a.efficiency * e.healSelf.healthPerMana);
+    visual(s, "heal", a, 1.1, .5);
+  } else if (e.piercing) {
+    const shot = e.piercing, angle = heading(a, target);
+    s.balls.push({ ...offset(a, angle, a.r + .04), owner: a, key, angle, speed: shot.speedMps,
+      r: shot.widthM / 2, left: shot.rangeM, charge: cost, damagePerMana: shot.damagePerMana,
+      pierced: new Set(), maxTargets: shot.maxTargets, retain: shot.retainPerHit, trail: [] });
+  } else if (e.barrage) {
+    const b = e.barrage;
+    const centre = offset(a, heading(a, target), Math.min(b.rangeM, distance(a, target)));
+    const radius = spells.sun_orb.effects.projectile.radiusM;
+    for (let i = 0; i < b.count; i++) {
+      const site = offset(centre, i * TAU / b.count, b.patternRadiusM);
+      s.meteors.push({ x: clamp(site.x, s.world.left, s.world.right), y: clamp(site.y, s.world.top, s.world.bottom),
+        owner: a, r: radius, charge: cost / b.count, damagePerMana: b.damagePerOrbMana,
+        impactR: b.impactRadiusM, impactAt: s.time + b.firstDelaySeconds + i * b.intervalSeconds,
+        fallSeconds: b.firstDelaySeconds });
+    }
+  } else if (e.ring) {
+    const r = e.ring;
+    s.rings.push({ x: a.x, y: a.y, owner: a, radius: 0, limit: r.maxRadiusM, speed: r.expandMps,
+      width: r.widthM, charge: cost / r.segments, damage: cost * a.efficiency * r.damagePerCastMana,
+      arcs: Array(r.segments).fill(true), hit: new Set() });
   } else if (e.portalPair) {
     a.gate = { x: target.x, y: target.y, exit: target.exit, angle: target.angle,
       r: e.portalPair.triggerRadiusM, end: s.time + e.portalPair.baseDurationSeconds * power };
@@ -185,6 +209,75 @@ function annihilate(s, ball, yin, p) {
   s.events.push({ type: "blast" });
 }
 
+function yinBodies(s) {
+  return s.stars.concat(s.actors.flatMap(a => a.field?.eyes ?? [])).filter(o => o.live);
+}
+
+// A warning circle is intangible. Only the descending orb can touch a yin body.
+export function meteorHeight(s, orb) {
+  return Math.max(0, (orb.impactAt - s.time) / orb.fallSeconds) * orb.impactR * 2;
+}
+
+function descend(s, orb) {
+  const height = meteorHeight(s, orb);
+  for (const body of yinBodies(s)) {
+    if (Math.hypot(distance(orb, body), height) <= orb.r + body.r) {
+      annihilate(s, orb, body, orb);
+      return false;
+    }
+  }
+  if (s.time + EPS < orb.impactAt) return true;
+  for (const actor of s.actors) {
+    if (actor !== orb.owner && distance(orb, actor) <= orb.impactR + actor.r) {
+      orb.owner.stats.hits++;
+      hurt(s, actor, orb.charge * orb.owner.efficiency * orb.damagePerMana);
+    }
+  }
+  visual(s, "impact", orb, orb.impactR, .25);
+  return false;
+}
+
+// Intersect a growing arc with a body, including the two tips beside a broken segment.
+function arcContact(ring, index, body, nextRadius) {
+  const sector = TAU / ring.arcs.length;
+  const centreAngle = (index + .5) * sector;
+  const delta = turn(heading(ring, body), centreAngle);
+  const angle = centreAngle + clamp(delta, -sector / 2, sector / 2);
+  const reach = body.r + ring.width / 2;
+  const d = distance(ring, body), deviation = turn(heading(ring, body), angle);
+  const along = d * Math.cos(deviation), across = d * Math.sin(deviation);
+  if (Math.abs(across) > reach) return null;
+  const half = Math.sqrt(Math.max(0, reach * reach - across * across));
+  const first = Math.max(ring.radius, along - half);
+  if (first > Math.min(nextRadius, along + half)) return null;
+  return { index, body, radius: first, point: offset(ring, angle, first) };
+}
+
+function expandRing(s, ring, dt) {
+  const next = Math.min(ring.limit, ring.radius + ring.speed * dt);
+  const bodies = [...yinBodies(s), ...s.actors.filter(a => a !== ring.owner && !ring.hit.has(a))];
+  const contacts = [];
+  ring.arcs.forEach((live, index) => {
+    if (live) for (const body of bodies) {
+      const contact = arcContact(ring, index, body, next);
+      if (contact) contacts.push(contact);
+    }
+  });
+  for (const { index, body, point } of contacts.sort((a, b) => a.radius - b.radius)) {
+    if (!ring.arcs[index] || body.live === false || ring.hit.has(body)) continue;
+    if (body.live) {
+      ring.arcs[index] = false;
+      annihilate(s, ring, body, point);
+    } else {
+      ring.hit.add(body);
+      ring.owner.stats.hits++;
+      hurt(s, body, ring.damage);
+    }
+  }
+  ring.radius = next;
+  return next < ring.limit && ring.arcs.some(Boolean);
+}
+
 function fly(s, ball, dt) {
   if (ball.owner.guiding && s.time < ball.guideEnd) {
     const maxTurn = s.balance.spells[ball.key].effects.steer.turnDegPerSecond * Math.PI / 180 * dt;
@@ -199,10 +292,10 @@ function fly(s, ball, dt) {
   for (const solid of s.world.solids) test(solid, "wall");
   for (const a of s.actors) {
     if (a.field) for (const eye of a.field.eyes) if (eye.live) test(eye, "yin");
-    if (a.gate) test(a.gate, "gate", a);
+    if (a.gate && !ball.pierced) test(a.gate, "gate", a);
   }
   for (const star of s.stars) if (star.live) test(star, "yin");
-  for (const a of s.actors) if (a !== ball.owner) test(a, "actor");
+  for (const a of s.actors) if (a !== ball.owner && !ball.pierced?.has(a)) test(a, "actor");
   ball.trail.push({ x: ball.x, y: ball.y });
   if (ball.trail.length > 7) ball.trail.shift();
   const length = travel * (hit ? first : 1), p = offset(ball, ball.angle, length);
@@ -219,6 +312,14 @@ function fly(s, ball, dt) {
   if (hit.type === "actor") {
     ball.owner.stats.hits++;
     hurt(s, hit.value, ball.charge * ball.owner.efficiency * ball.damagePerMana);
+    if (ball.pierced) {
+      ball.pierced.add(hit.value);
+      if (ball.pierced.size < ball.maxTargets && ball.left > EPS) {
+        ball.charge *= ball.retain;
+        const remaining = (travel - length) / ball.speed;
+        return remaining > EPS ? fly(s, ball, remaining) : true;
+      }
+    }
   }
   if (hit.type !== "yin") visual(s, "spark", p, .65, .23);
   if (ball.key === "guide") ball.owner.guiding = false;
@@ -271,6 +372,8 @@ export function advance(s, dt) {
   advanceActor(s, player, enemy, dt);
   advanceActor(s, enemy, player, dt);
   s.balls = s.balls.filter(ball => fly(s, ball, dt));
+  s.meteors = s.meteors.filter(orb => descend(s, orb));
+  s.rings = s.rings.filter(ring => expandRing(s, ring, dt));
   for (const effect of s.effects) effect.life -= dt;
   s.effects = s.effects.filter(effect => effect.life > 0);
   if (player.hp <= 0 || enemy.hp <= 0) s.result = player.hp <= 0 ? (enemy.hp <= 0 ? "draw" : "loss") : "win";
