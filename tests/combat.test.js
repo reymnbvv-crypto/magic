@@ -226,3 +226,17 @@ test("移宮平移界眼與封界、保留已破扇區，碰到石柱時停止",
   assert.equal(f.eyes[0].live, false);
   f.eyes.forEach((eye, i) => assert.ok(Math.abs(eye.x - oldX[i] - 1.5) < 1e-6));
 });
+
+test("指定試招的對手能逐一施展全部十五招，高階陰術先展界", () => {
+  for (const [key, spell] of Object.entries(balance.spells)) {
+    const s = duel({ x: 17, id: "guard", reactionSeconds: .55, minReleaseIntervalSeconds: 1.7,
+      recognizeIllusionSeconds: 1.2, testSpell: key, uses: { [key]: 10 } });
+    const foe = s.actors[1], brain = createEnemyBrain(foe);
+    for (let i = 0; i < 1600 && foe.uses[key] === 10 && !s.result; i++) {
+      enemyTurn(s, brain);
+      advance(s, 1 / 120);
+    }
+    assert.equal(foe.uses[key], 11, key);
+    if (spell.school === "yin" && spell.tier === "advanced") assert.equal(foe.uses.field, 1, key);
+  }
+});

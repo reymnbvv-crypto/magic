@@ -1,7 +1,8 @@
-import { costFor, distance, heading, offset, visible, startCast, insideDomain } from "./core.js";
+import { assistedAim, costFor, distance, heading, offset, visible, startCast, insideDomain } from "./core.js";
 
 export function createEnemyBrain(enemy) {
-  return { nextDecision: enemy.reactionSeconds, nextCast: 0.85, phase: 0, seenEcho: null, recognizeAt: 0 };
+  return { nextDecision: enemy.reactionSeconds, nextCast: 0.85, phase: 0, seenEcho: null, recognizeAt: 0,
+    startingTestUses: enemy.uses?.[enemy.testSpell] ?? 0 };
 }
 
 function approach(world, actor, target, strength) {
@@ -58,6 +59,29 @@ export function enemyTurn(s, b = s.brain) {
     b.nextCast = s.time + s.balance.spells[key].castSeconds + e.minReleaseIntervalSeconds;
     return true;
   };
+  if (e.testSpell) {
+    const key = e.testSpell, spell = s.balance.spells[key];
+    if ((e.uses[key] || 0) > b.startingTestUses) {
+      if (sight) tryCast("sun_orb", nearStar || p);
+      return;
+    }
+    const needsField = spell.school === "yin" && spell.tier === "advanced";
+    const needsCloseTarget = spell.effects.returnMark || spell.effects.enclosure || spell.effects.ring;
+    if (needsCloseTarget && d > s.balance.spells.field.effects.domain.radiusM * .75) {
+      e.movement = approach(s.world, e, p, 1);
+      return;
+    }
+    if (needsField && !e.field) { tryCast("field", e); return; }
+    if (needsField && !insideDomain(e.field, e)) {
+      const eye = e.field.eyes.find(eye => eye.live);
+      if (eye) e.movement = approach(s.world, e, offset(e.field, heading(e.field, eye), e.field.r / 2), 1);
+      return;
+    }
+    if (key === "guide") e.holding = true;
+    e.aim = { x: p.x, y: p.y };
+    tryCast(key, assistedAim(s, e, key, p));
+    return;
+  }
   if (e.id === "guard") {
     if (
       !e.ward &&

@@ -81,6 +81,20 @@ export function gateSiteError(s, a, site, inlet = null) {
   return "";
 }
 
+// The same aim assist serves a keyboard, the touch shortcut and a test opponent.
+export function assistedAim(s, a, key, foe) {
+  if ((key !== "gates" && key !== "echo") || !a.field) return foe;
+  const direction = heading(a, foe);
+  const sites = [offset(a, direction, 1.4), offset(a, direction + 1, 2.4),
+    offset(a, direction - 1, 2.4), { x: a.x, y: a.y }, { x: a.field.x, y: a.field.y },
+    ...a.field.eyes.filter(e => e.live).map(e => offset(a.field, heading(a.field, e), a.field.r * .55))];
+  if (key === "echo") return sites.find(p => !unavailable(s, a, key, p)) ?? a;
+  const inlet = sites.find(p => !gateSiteError(s, a, p));
+  if (!inlet) return foe;
+  const exit = sites.find(p => distance(inlet, p) >= 1 && !gateSiteError(s, a, p, inlet));
+  return exit ? { ...inlet, exit, angle: heading(exit, foe) } : foe;
+}
+
 function markedTarget(s, caster, aim) {
   return s.actors.find(a => a !== caster && a.hp > 0 &&
     (aim.targetId ? a.id === aim.targetId : distance(a, aim) <= a.r + .7));
