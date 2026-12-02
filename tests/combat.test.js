@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { advance, createCombat, costFor, insideDomain, manaCost, startCast, stepDodge } from "../combat/core.js";
+import { createEnemyBrain, enemyTurn } from "../combat/enemy-ai.js";
 
 const read = key => JSON.parse(readFileSync(new URL("../data/balance/" + key + ".json", import.meta.url)));
 const balance = { rules: read("rules"), ...read("spells") };
@@ -121,4 +122,107 @@ test("日輪弧段各自湮滅，缺口不再命中，其餘弧段對每人只�
   assert.equal(foe.hp, 100);
   assert.equal(other.hp, 64);
   assert.equal(p.stats.hits, 1);
+});
+
+function openField(s) {
+  const p = s.actors[0];
+  assert.equal(startCast(s, p, "field", p), "");
+  run(s, .8);
+  return p.field;
+}
+
+test("停晷定住落羽、魔力與全場時鐘，只容許步行；復時依對手反應延遲", () => {
+  const s = duel({ x: 16, reactionSeconds: .55 }), [p, foe] = s.actors;
+  openField(s);
+  startCast(s, foe, "meteor", p); run(s, .3);
+  startCast(s, p, "freeze", p); run(s, .4);
+  assert.ok(s.freeze);
+  const at = s.time, mana = p.mana, foeMana = foe.mana, eyeEnd = p.field.end, original = foe.x;
+  const brain = createEnemyBrain(foe);
+  p.movement = { x: -1, y: 0 };
+  foe.movement = { x: 1, y: 0 };
+  assert.ok(startCast(s, p, "field", p));
+  assert.equal(stepDodge(s, p, p.movement), false);
+  enemyTurn(s, brain); run(s, 1);
+  assert.equal(s.time, at); assert.equal(p.mana, mana); assert.equal(foe.mana, foeMana);
+  assert.equal(foe.x, original); assert.equal(p.field.end, eyeEnd);
+  assert.equal(s.meteors.length, 4); assert.ok(p.x < 6);
+  run(s, .2); assert.equal(s.freeze, null);
+  enemyTurn(s, brain); assert.equal(brain.nextDecision, .55);
+  p.movement.x = 0; run(s, .56);
+  assert.ok(s.meteors.length < 4); assert.equal(p.hp, 100);
+  enemyTurn(s, brain); assert.ok(brain.nextDecision > s.time);
+});
+
+test("鎖月庭封住雙向步行與步閃，只傷域內敵人；界眼失效可從缺口離開", () => {
+  const s = duel({ x: 14 }), [p, foe] = s.actors;
+  const field = openField(s);
+  startCast(s, p, "seal", p); run(s, .5);
+  foe.movement.x = 1;
+  stepDodge(s, foe, foe.movement); run(s, 1.1);
+  assert.ok(foe.x <= 15); assert.equal(foe.hp, 90.5); assert.equal(p.hp, 100);
+  p.x = 16; p.y = 11; p.movement.x = -1; run(s, .55);
+  assert.ok(p.x > 14.8);
+  field.eyes[1].live = false; run(s, 1);
+  assert.ok(foe.x > 16 && p.x < 14.7); assert.equal(foe.hp, 90.5);
+  run(s, 2); assert.equal(field.seal, null); assert.equal(foe.hp, 90.5);
+});
+
+test("雙門由玩家指定兩端與方向，穿門的來球保留承載、剩餘射程及所有者", () => {
+  const s = duel({ x: 17 }), [p, foe] = s.actors;
+  openField(s);
+  const inlet = { x: 13, y: 10, exit: { x: 10, y: 13 }, angle: Math.PI / 2 };
+  assert.ok(startCast(s, p, "gates", { ...inlet, exit: { x: 20, y: 10 } }));
+  assert.equal(p.uses.gates, undefined);
+  assert.equal(startCast(s, p, "gates", inlet), ""); run(s, .4);
+  startCast(s, foe, "sun_orb", p); run(s, .55);
+  assert.equal(p.gate, null);
+  const ball = s.balls[0];
+  assert.equal(ball.owner, foe); assert.equal(ball.charge, 24);
+  assert.ok(ball.left < 10 && ball.left > 6 && ball.y > 13);
+  assert.equal(ball.x, 10);
+});
+
+test("返影印在成功出手後傳回，法球仍從出手處發出；被占的位置就近落腳", () => {
+  const s = duel({ x: 13 }), [p, foe] = s.actors;
+  openField(s); assert.equal(startCast(s, p, "mark", foe), ""); run(s, .4);
+  const markX = foe.x;
+  foe.x = 16;
+  startCast(s, foe, "sun_orb", p); stepDodge(s, foe, { x: 1, y: 0 }); run(s, .5);
+  assert.ok(p.mark); assert.equal(foe.uses.sun_orb, undefined);
+  p.x = markX;
+  const origin = foe.x;
+  startCast(s, foe, "sun_orb", { x: 25, y: 10 }); run(s, .2);
+  assert.equal(p.mark, null);
+  assert.ok(s.balls[0].x > origin);
+  const d = Math.hypot(foe.x - p.x, foe.y - p.y);
+  assert.ok(d >= .6 && d <= 1);
+});
+
+test("留影戲重演路徑且能誘使守衛朝影身出手，影身無碰撞與施法經驗", () => {
+  const s = duel({ x: 16, id: "guard", reactionSeconds: .1, recognizeIllusionSeconds: 1.2,
+    minReleaseIntervalSeconds: 1 }), [p, foe] = s.actors;
+  openField(s); p.movement.y = 1; run(s, .3); p.movement.y = 0;
+  assert.equal(startCast(s, p, "echo", { x: 12, y: 8 }), ""); run(s, .25);
+  const echo = p.echo, used = { ...p.uses };
+  assert.ok(echo);
+  const brain = createEnemyBrain(foe); brain.phase = 1;
+  enemyTurn(s, brain); assert.ok(foe.cast);
+  assert.ok(Math.abs(foe.cast.target.y - echo.y) < .05);
+  run(s, 1); assert.ok(echo.y > 8);
+  assert.equal(p.hp, 100); assert.equal(foe.stats.hits, 0);
+  run(s, .8); assert.equal(p.echo, null); assert.deepEqual(p.uses, used);
+});
+
+test("移宮平移界眼與封界、保留已破扇區，碰到石柱時停止", () => {
+  const s = duel(), [p] = s.actors;
+  s.world = { ...s.world, solids: [{ x: 12, y: 10, r: .5 }] };
+  const f = openField(s), end = f.end, oldX = f.eyes.map(eye => eye.x);
+  f.eyes[0].live = false;
+  startCast(s, p, "seal", p); run(s, .9);
+  assert.equal(startCast(s, p, "move_field", { x: 18, y: 10 }), ""); run(s, 1.3);
+  assert.ok(Math.abs(f.x - 11.5) < 1e-6);
+  assert.equal(f.end, end); assert.ok(f.seal);
+  assert.equal(f.eyes[0].live, false);
+  f.eyes.forEach((eye, i) => assert.ok(Math.abs(eye.x - oldX[i] - 1.5) < 1e-6));
 });

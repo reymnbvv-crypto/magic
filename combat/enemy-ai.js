@@ -1,7 +1,7 @@
 import { costFor, distance, heading, offset, visible, startCast, insideDomain } from "./core.js";
 
 export function createEnemyBrain(enemy) {
-  return { nextDecision: enemy.reactionSeconds, nextCast: 0.85, phase: 0 };
+  return { nextDecision: enemy.reactionSeconds, nextCast: 0.85, phase: 0, seenEcho: null, recognizeAt: 0 };
 }
 
 function approach(world, actor, target, strength) {
@@ -23,9 +23,18 @@ function approach(world, actor, target, strength) {
 }
 
 export function enemyTurn(s, b = s.brain) {
-  const [p, e] = s.actors;
-  if (s.time < b.nextDecision || s.result) return;
+  const [player, e] = s.actors;
+  if (s.freeze || s.result || s.time < Math.max(b.nextDecision, e.reactAt)) return;
   b.nextDecision = s.time + e.reactionSeconds;
+  const echo = player.echo;
+  let p = player;
+  if (echo && visible(s.world, e, echo)) {
+    if (b.seenEcho !== echo) {
+      b.seenEcho = echo;
+      b.recognizeAt = s.time + e.recognizeIllusionSeconds;
+    }
+    if (s.time < b.recognizeAt && (!visible(s.world, e, player) || distance(e, echo) <= distance(e, player))) p = echo;
+  } else b.seenEcho = null;
   const d = distance(p, e),
     sight = visible(s.world, e, p);
   const a = heading(e, p);
@@ -73,7 +82,7 @@ export function enemyTurn(s, b = s.brain) {
       tryCast("star", offset(p, a + Math.PI, 0.95))
     )
       return;
-    if (e.field && !e.gate && !nearStar && s.balls.some((o) => o.owner === p && distance(o, e) < 4)) {
+    if (e.field && !e.gate && !nearStar && s.balls.some((o) => o.owner === player && distance(o, e) < 4)) {
       const inlet = offset(e, a, 1.3),
         exit = offset(e, a + 0.9, 2.4);
       if (tryCast("gates", { ...inlet, exit, angle: heading(exit, p) })) return;
