@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { advance, startCast } from "../combat/core.js";
-import { buildBudget, enemyTurn, initialBuild, judgeExhaustion, makeDuel } from "../arena/duel.js";
+import { enemyTurn } from "../combat/enemy-ai.js";
+import { buildBudget, initialBuild, judgeExhaustion, makeDuel } from "../arena/duel.js";
 
 const read = key => JSON.parse(readFileSync(new URL("../data/balance/" + key + ".json", import.meta.url)));
 const data = { rules: read("rules"), ...read("spells"), learning: read("learning") };

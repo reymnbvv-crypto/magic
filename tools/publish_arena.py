@@ -17,7 +17,8 @@ def publish():
         raise SystemExit("請先在 combat-lab 提交並推送已驗證的變更，再發布。")
     sha = git(ROOT, "rev-parse", "HEAD")
     remote = git(ROOT, "remote", "get-url", "origin")
-    if git(ROOT, "ls-remote", "origin", "refs/heads/combat-lab").split()[0] != sha:
+    refs = git(ROOT, "ls-remote", "origin", "refs/heads/combat-lab").split()
+    if not refs or refs[0] != sha:
         raise SystemExit("請先推送此 combat-lab 提交。")
     files = build()
     exists = bool(git(ROOT, "ls-remote", "origin", "refs/heads/gh-pages"))
