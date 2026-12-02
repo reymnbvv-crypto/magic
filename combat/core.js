@@ -1,0 +1,277 @@
+// World units are metres and seconds. This module has no browser or arena dependencies.
+export const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+export const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+export const heading = (a, b) => Math.atan2(b.y - a.y, b.x - a.x);
+export const offset = (p, a, r) => ({ x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r });
+const turn = (b, a) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+const TAU = Math.PI * 2;
+const EPS = 1e-9;
+
+export function manaCost(spell, maxMana, uses, half, scatter = false) {
+  const start = spell.manaPct.start * (scatter ? spell.effects.scatter.startCostMultiplier : 1);
+  const t = Math.log2(1 + uses / half);
+  return maxMana * (start + (spell.manaPct.limit - start) * t / (1 + t)) / 100;
+}
+
+// Earliest intersection of the swept centre with a circle, expressed as a fraction of the step.
+function crossing(from, to, at, radius) {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const sx = from.x - at.x, sy = from.y - at.y;
+  const c = sx * sx + sy * sy - radius * radius;
+  if (c <= 0) return 0;
+  const a = dx * dx + dy * dy, b = sx * dx + sy * dy;
+  const disc = b * b - a * c;
+  if (a === 0 || b >= 0 || disc < 0) return Infinity;
+  const t = (-b - Math.sqrt(disc)) / a;
+  return t <= 1 ? t : Infinity;
+}
+
+export function visible(world, from, to) {
+  return world.solids.every(s => crossing(from, to, s, s.r) === Infinity);
+}
+
+export function insideDomain(field, point) {
+  if (!field || distance(field, point) > field.r) return false;
+  if (distance(field, point) < EPS) return field.eyes.some(eye => eye.live);
+  const angle = heading(field, point);
+  const index = Math.round((angle - field.offset) / TAU * field.eyes.length);
+  return field.eyes[(index % field.eyes.length + field.eyes.length) % field.eyes.length].live;
+}
+
+export function createCombat(balance, world, player, enemy) {
+  const makeActor = spec => ({
+    ...spec, uses: { ...spec.uses }, hp: spec.maxHp, mana: spec.maxMana,
+    facing: spec.facing ?? 0, locks: { yin: 0, yang: 0 }, readyAt: 0, dashReady: 0,
+    cast: null, dash: null, ward: null, field: null, gate: null, aim: { x: spec.x, y: spec.y },
+    movement: { x: 0, y: 0 }, guiding: false, scatter: false, flash: 0,
+    stats: { casts: 0, hits: 0, intercepts: 0, selfDamage: 0 }
+  });
+  return { balance, world, actors: [makeActor(player), makeActor(enemy)], time: 0,
+    balls: [], stars: [], effects: [], events: [], result: null, engaged: true,
+    outsideSince: null, exitedAt: 0, nextId: 1 };
+}
+
+export function costFor(s, a, key) {
+  return manaCost(s.balance.spells[key], a.maxMana, a.uses[key] || 0,
+    s.balance.rules.combat.masteryUsesAtHalfGrowth, key === "sun_orb" && a.scatter);
+}
+
+function canStand(world, p, r) {
+  return p.x >= world.left + r && p.x <= world.right - r &&
+    p.y >= world.top + r && p.y <= world.bottom - r &&
+    world.solids.every(o => distance(o, p) >= o.r + r);
+}
+
+function placement(s, a, target, range, radius) {
+  const p = offset(a, heading(a, target), Math.min(range, distance(a, target)));
+  return canStand(s.world, p, radius) && visible(s.world, a, p) ? p : null;
+}
+
+export function unavailable(s, a, key, target = null, releasing = false) {
+  const spell = s.balance.spells[key];
+  if (s.result || !a.spells.includes(key)) return "未裝備此術";
+  if (!releasing && (a.cast || a.dash || s.time + EPS < a.readyAt)) return "動作尚未結束";
+  if (s.time + EPS < a.locks[spell.school]) return "換系熔斷中";
+  if (a.mana + EPS < costFor(s, a, key)) return "魔力不足";
+  if (spell.tier === "advanced" && spell.school === "yin" && !insideDomain(a.field, a)) return "須在自己的有效結界內";
+  if (key === "star" && target) {
+    const orb = spell.effects.stationaryOrb;
+    if (!placement(s, a, target, orb.placeRangeM, orb.radiusM)) return "請選擇沒有掩體的落點";
+  }
+  if (key === "gates" && (!target?.exit || !insideDomain(a.field, target) || !insideDomain(a.field, target.exit) ||
+      distance(target, target.exit) > spell.effects.portalPair.maxSeparationM ||
+      !canStand(s.world, target, .1) || !canStand(s.world, target.exit, .1))) return "雙門必須在有效結界內";
+  return "";
+}
+
+export function startCast(s, a, key, target) {
+  const reason = unavailable(s, a, key, target);
+  if (reason) return reason;
+  a.guiding = false;
+  a.facing = heading(a, target);
+  a.cast = { key, target: { ...target }, end: s.time + s.balance.spells[key].castSeconds };
+  return "";
+}
+
+export function stepDodge(s, a, direction) {
+  if (s.result || a.dash || s.time + EPS < a.dashReady) return false;
+  const p = s.balance.rules.player;
+  const angle = Math.hypot(direction.x, direction.y) > .01 ? Math.atan2(direction.y, direction.x) : a.facing;
+  a.cast = null;
+  a.guiding = false;
+  a.dash = { angle, remaining: p.stepSeconds, speed: p.stepDistanceM / p.stepSeconds };
+  a.dashReady = s.time + p.stepCooldownSeconds;
+  return true;
+}
+
+function visual(s, type, p, r, life, school = "yang") {
+  s.effects.push({ type, x: p.x, y: p.y, r, life, maxLife: life, school });
+}
+
+function release(s, a) {
+  const { key, target } = a.cast;
+  a.cast = null;
+  if (unavailable(s, a, key, target, true)) return;
+  const { spells, rules, defaults } = s.balance, spell = spells[key], e = spell.effects;
+  const cost = costFor(s, a, key);
+  const power = Math.min(rules.combat.maxUtilityPowerRatio, cost * a.efficiency / (a.maxMana * spell.manaPct.start / 100));
+  a.mana = Math.max(0, a.mana - cost);
+  a.uses[key] = (a.uses[key] || 0) + 1;
+  a.stats.casts++;
+  a.readyAt = s.time + rules.combat.globalRecoverySeconds;
+  const other = spell.school === "yang" ? "yin" : "yang";
+  a.locks[other] = Math.max(a.locks[other], s.time + rules.combat.switchLockSeconds +
+    (spell.extraLockSeconds ?? defaults.extraLockSeconds));
+  s.events.push({ type: "cast", actor: a.id, key });
+  visual(s, "release", a, .8, .22, spell.school);
+  if (e.projectile) {
+    const shot = e.projectile;
+    const scatter = key === "sun_orb" && a.scatter ? e.scatter : null;
+    const count = scatter?.count ?? 1;
+    for (let i = 0; i < count; i++) {
+      const spread = count > 1 ? (2 * i / (count - 1) - 1) * scatter.halfAngleDeg * Math.PI / 180 : 0;
+      const angle = heading(a, target) + spread, origin = offset(a, angle, a.r + .04);
+      s.balls.push({ ...origin, id: s.nextId++, owner: a, key, angle, speed: shot.speedMps,
+        r: shot.radiusM, left: shot.rangeM, charge: cost / count, damagePerMana: shot.damagePerMana,
+        guideEnd: e.steer ? s.time + e.steer.maxSeconds : 0, trail: [] });
+    }
+    a.guiding = !!e.steer && !!a.holding;
+  } else if (e.domain) {
+    const d = e.domain, rotation = -Math.PI / 2;
+    a.gate = null;
+    a.field = { x: a.x, y: a.y, r: d.radiusM, offset: rotation, end: s.time + d.durationBaseSeconds * power,
+      slow: Math.min(e.slow.limitFraction, e.slow.baseFraction * power),
+      eyes: Array.from({ length: d.eyes }, (_, i) => ({
+        ...offset(a, rotation + i * TAU / d.eyes, d.radiusM), id: s.nextId++,
+        owner: a, r: d.eyeRadiusM, charge: cost / d.eyes, live: true
+      })) };
+  } else if (e.stationaryOrb) {
+    const orb = e.stationaryOrb;
+    s.stars.push({ ...placement(s, a, target, orb.placeRangeM, orb.radiusM), id: s.nextId++,
+      owner: a, r: orb.radiusM, charge: cost, end: s.time + orb.durationSeconds, live: true });
+  } else if (e.nextHitGuard) {
+    const w = e.nextHitGuard;
+    a.ward = { end: s.time + w.durationSeconds, reduction: Math.min(w.maxReduction, w.baseReduction * power) };
+  } else if (e.portalPair) {
+    a.gate = { x: target.x, y: target.y, exit: target.exit, angle: target.angle,
+      r: e.portalPair.triggerRadiusM, end: s.time + e.portalPair.baseDurationSeconds * power };
+  }
+}
+
+function hurt(s, a, amount) {
+  if (a.ward) { amount *= 1 - a.ward.reduction; a.ward = null; }
+  const actual = Math.min(a.hp, amount);
+  a.hp = Math.max(0, a.hp - amount);
+  a.flash = .22;
+  s.events.push({ type: "hit", actor: a.id });
+  return actual;
+}
+
+function annihilate(s, ball, yin, p) {
+  const b = s.balance.rules.annihilation;
+  yin.live = false;
+  const r = Math.min(b.maxRadiusM, b.baseRadiusM + b.radiusMPerMana * (ball.charge + yin.charge));
+  const peak = b.damagePerWeightedMana * (ball.charge * ball.owner.efficiency + yin.charge * yin.owner.efficiency);
+  for (const a of s.actors) {
+    const involved = a === ball.owner || a === yin.owner;
+    if (involved) a.stats.intercepts++;
+    const d = distance(a, p) / r;
+    if (d > 1) continue;
+    const fade = clamp((d - b.fullDamageRadiusFraction) / (1 - b.fullDamageRadiusFraction), 0, 1);
+    const actual = hurt(s, a, peak * (1 - fade * (1 - b.edgeDamageMultiplier)));
+    if (involved) a.stats.selfDamage += actual;
+  }
+  visual(s, "blast", p, r, .48);
+  s.events.push({ type: "blast" });
+}
+
+function fly(s, ball, dt) {
+  if (ball.owner.guiding && s.time < ball.guideEnd) {
+    const maxTurn = s.balance.spells[ball.key].effects.steer.turnDegPerSecond * Math.PI / 180 * dt;
+    ball.angle += clamp(turn(heading(ball, ball.owner.aim), ball.angle), -maxTurn, maxTurn);
+  }
+  const travel = Math.min(ball.left, ball.speed * dt), to = offset(ball, ball.angle, travel);
+  let hit = null, first = Infinity;
+  const test = (at, type, value = at) => {
+    const t = crossing(ball, to, at, at.r + ball.r);
+    if (t < first) { first = t; hit = { type, value }; }
+  };
+  for (const solid of s.world.solids) test(solid, "wall");
+  for (const a of s.actors) {
+    if (a.field) for (const eye of a.field.eyes) if (eye.live) test(eye, "yin");
+    if (a.gate) test(a.gate, "gate", a);
+  }
+  for (const star of s.stars) if (star.live) test(star, "yin");
+  for (const a of s.actors) if (a !== ball.owner) test(a, "actor");
+  ball.trail.push({ x: ball.x, y: ball.y });
+  if (ball.trail.length > 7) ball.trail.shift();
+  const length = travel * (hit ? first : 1), p = offset(ball, ball.angle, length);
+  ball.x = p.x; ball.y = p.y; ball.left -= length;
+  if (!hit) return ball.left > EPS && canStand(s.world, ball, 0);
+  if (hit.type === "gate") {
+    const g = hit.value.gate;
+    hit.value.gate = null;
+    Object.assign(ball, g.exit, { angle: g.angle, trail: [] });
+    const remainingSeconds = (travel - length) / ball.speed;
+    return remainingSeconds > EPS ? fly(s, ball, remainingSeconds) : ball.left > EPS;
+  }
+  if (hit.type === "yin") annihilate(s, ball, hit.value, p);
+  if (hit.type === "actor") {
+    ball.owner.stats.hits++;
+    hurt(s, hit.value, ball.charge * ball.owner.efficiency * ball.damagePerMana);
+  }
+  if (hit.type !== "yin") visual(s, "spark", p, .65, .23);
+  if (ball.key === "guide") ball.owner.guiding = false;
+  return false;
+}
+
+function move(s, a, dx, dy) {
+  const test = (x, y) => canStand(s.world, { x, y }, a.r) &&
+    s.actors.every(other => other === a || distance({ x, y }, other) >= other.r + a.r);
+  if (test(a.x + dx, a.y)) a.x += dx;
+  if (test(a.x, a.y + dy)) a.y += dy;
+}
+
+function advanceActor(s, a, foe, dt) {
+  if (a.field && (s.time >= a.field.end || !a.field.eyes.some(e => e.live))) a.field = null;
+  if (a.gate && (!a.field || s.time >= a.gate.end)) a.gate = null;
+  if (a.ward && s.time >= a.ward.end) a.ward = null;
+  if (a.guiding && !s.balls.some(b => b.owner === a && b.guideEnd > s.time)) a.guiding = false;
+  a.flash = Math.max(0, a.flash - dt);
+  if (a.dash) {
+    const d = a.dash, delta = Math.min(d.remaining, dt) * d.speed;
+    move(s, a, Math.cos(d.angle) * delta, Math.sin(d.angle) * delta);
+    d.remaining -= dt;
+    if (d.remaining <= EPS) a.dash = null;
+  } else {
+    let speed = a.moveMps;
+    if (insideDomain(foe.field, a)) speed *= 1 - foe.field.slow;
+    if (a.cast) speed *= s.balance.spells[a.cast.key].castMoveMultiplier ?? s.balance.defaults.castMoveMultiplier;
+    if (a.guiding) speed *= s.balance.spells.guide.effects.steer.moveMultiplier;
+    const m = a.movement, divisor = Math.max(1, Math.hypot(m.x, m.y));
+    move(s, a, m.x / divisor * speed * dt, m.y / divisor * speed * dt);
+  }
+  if (a.cast && s.time + EPS >= a.cast.end) release(s, a);
+}
+
+export function advance(s, dt) {
+  if (s.result) return;
+  s.time += dt;
+  const [player, enemy] = s.actors, c = s.balance.rules.combat;
+  const d = distance(player, enemy), sight = visible(s.world, player, enemy);
+  if (d <= c.spotDistanceM && sight) s.engaged = true;
+  if (d > c.disengageDistanceM && !sight) {
+    s.outsideSince ??= s.time;
+    if (s.engaged && s.time - s.outsideSince >= c.lostSightSeconds) { s.engaged = false; s.exitedAt = s.time; }
+  } else s.outsideSince = null;
+  const fast = !s.engaged && s.time - s.exitedAt >= c.regenDelayAfterExitSeconds;
+  const rate = fast ? c.restRegenMaxManaPctPerSecond : c.combatRegenMaxManaPctPerSecond;
+  for (const a of s.actors) a.mana = Math.min(a.maxMana, a.mana + a.maxMana * rate * dt / 100);
+  s.stars = s.stars.filter(star => star.live && star.end > s.time);
+  advanceActor(s, player, enemy, dt);
+  advanceActor(s, enemy, player, dt);
+  s.balls = s.balls.filter(ball => fly(s, ball, dt));
+  for (const effect of s.effects) effect.life -= dt;
+  s.effects = s.effects.filter(effect => effect.life > 0);
+  if (player.hp <= 0 || enemy.hp <= 0) s.result = player.hp <= 0 ? (enemy.hp <= 0 ? "draw" : "loss") : "win";
+}

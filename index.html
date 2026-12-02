@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d1519">
+  <meta name="description" content="月蝕庭的即時魔法對決。配置術式、挑戰守衛與結界師，或在調試台重現同一場交戰。">
+  <title>蝕界 · 月蝕庭競技場</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="./arena/assets/court.webp" as="image">
+  <link rel="stylesheet" href="./arena/style.css">
+  <script type="module" src="./arena/app.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="navwrap">
+    <a class="brand" href="./" aria-label="蝕界競技場首頁"><i data-glyph="crest"></i><span>蝕界<small>ECLIPSE ARCANA</small></span></a>
+    <nav aria-label="主導覽">
+      <button id="arena-nav" class="navitem active" aria-current="page"><i data-glyph="swords"></i>競技場</button>
+      <button id="codex-nav" class="navitem"><i data-glyph="book"></i>術式典籍</button>
+      <button id="debug-nav" class="navitem"><i data-glyph="sliders"></i>調試台</button>
+    </nav>
+    <div class="utilities">
+      <button class="icon-button" id="audio" title="開啟音效" aria-label="開啟音效" aria-pressed="false"><i data-glyph="muted"></i></button>
+      <button class="icon-button" id="help" title="操作指南" aria-label="操作指南"><i data-glyph="help"></i></button>
+    </div>
+  </div>
+</header>
+<main class="shell">
+  <header class="heading">
+    <div><h1 id="page-title">試煉競技場</h1><p id="subtitle">選擇對手與術式，踏入古庭展開即時魔法對決。</p></div>
+    <div class="mode-indicator"><span class="live-dot"></span><span id="mode-label">遊玩模式</span></div>
+  </header>
+  <div class="layout">
+    <div class="left-col">
+      <section class="stage" id="stage" aria-label="月蝕庭對戰場地">
+        <canvas id="field-canvas" tabindex="0" aria-label="俯視對戰場地，方向鍵移動，J 鍵對準敵人施法"></canvas>
+        <div class="corners" aria-hidden="true"><b></b><b></b><b></b><b></b></div>
+        <div class="scene-label"><i data-glyph="compass"></i> 場地預覽</div>
+        <div class="map-mark" aria-hidden="true"><i data-glyph="north"></i></div>
+        <div class="scene-caption"><div class="location"><i data-glyph="location"></i>決鬥場地</div><h2>月蝕庭</h2><span class="map-en" lang="en">Eclipse Court</span></div>
+        <div class="hud" id="hud" hidden>
+          <div class="fighter"><span>術士</span><div class="bar hp"><b id="php"></b></div><div class="bar mp"><b id="pmp"></b></div></div>
+          <button id="pause" class="icon-button" aria-label="暫停對決" title="暫停"><i data-glyph="pause"></i></button>
+          <div class="fighter foe"><span id="foe-name"></span><div class="bar hp"><b id="ehp"></b></div><div class="bar mp"><b id="emp"></b></div></div>
+        </div>
+        <div id="notice" class="notice" role="status"></div>
+      </section>
+      <section class="loadout panel" id="loadout">
+        <div class="section-head"><h2><i data-glyph="rune"></i>已配術式</h2><button id="edit-build" class="text-button"><i data-glyph="sliders"></i>調整配招</button></div>
+        <div id="spellbar" class="spellbar"></div>
+      </section>
+      <div class="touch-controls" id="touch" hidden>
+        <div id="stick" aria-label="拖曳移動"><span></span></div><span>點場地施法</span>
+        <button class="minor" id="touch-cast">瞄準對手</button><button class="minor" id="touch-dodge">步閃</button>
+      </div>
+    </div>
+    <aside class="side">
+      <section class="panel challengers">
+        <div class="section-head"><h2><i data-glyph="swords"></i>選擇對手</h2><span class="subtle">單人對決</span></div>
+        <div class="opponents" role="group" aria-label="選擇對手">
+          <button class="opponent chosen" data-enemy="guard" aria-pressed="true"><img src="./arena/assets/guard.webp" alt=""><span class="op-text"><small>陽系・防禦型</small><strong>守衛</strong></span><span class="choice-dot">✓</span></button>
+          <button class="opponent" data-enemy="adept" aria-pressed="false"><img src="./arena/assets/adept.webp" alt=""><span class="op-text"><small>陰陽・控制型</small><strong>結界師</strong></span><span class="choice-dot">✓</span></button>
+        </div>
+        <div class="tactic"><i data-glyph="compass"></i><div><h3>對手戰法</h3><p id="tactic">善用陽衣抵擋第一擊，再以直線陽球反擊。利用石柱躲開他的射線。</p></div></div>
+        <button id="start" disabled class="primary"><i data-glyph="swords"></i><span>進入對決</span></button>
+        <p id="load-status" role="status">正在讀取術式…</p>
+      </section>
+      <section class="panel controls"><div class="section-head"><h2><i data-glyph="keys"></i>操作指南</h2></div>
+        <div class="control-grid"><span><kbd>W A S D</kbd>移動</span><span><kbd>1 – 4</kbd>選術</span><span><kbd>左鍵 / J</kbd>施法</span><span><kbd>Space</kbd>步閃</span></div>
+      </section>
+    </aside>
+  </div>
+  <noscript>請啟用 JavaScript，以載入戰鬥場景與術式。</noscript>
+</main>
+<dialog id="modal" aria-labelledby="dialog-title"><div class="dialog-top"><h2 id="dialog-title"></h2><button id="close" class="icon-button" aria-label="關閉"><i data-glyph="close"></i></button></div><div id="modal-body"></div></dialog>
+</body></html>

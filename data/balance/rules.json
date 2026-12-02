@@ -1,0 +1,85 @@
+{
+  "version": "0.1.1",
+  "player": {
+    "maxLevel": 10,
+    "healthAtLevel1": 100,
+    "healthPerLevel": 4,
+    "manaAtLevel1": 100,
+    "manaPerLevel": 4,
+    "efficiencyAtLevel1": 1.0,
+    "efficiencyPerLevel": 0.01,
+    "moveMps": 4.2,
+    "bodyRadiusM": 0.3,
+    "stepDistanceM": 2.0,
+    "stepSeconds": 0.24,
+    "stepCooldownSeconds": 2.4,
+    "healthRegenPerSecond": 0
+  },
+  "progression": {
+    "startingPoints": 3,
+    "pointsPerLevelUp": 4,
+    "milestonesPerRegion": 3,
+    "optionalLearningSitesPerRegion": 5,
+    "pointsPerSite": 1,
+    "capacityByLevel": [
+      { "level": 1, "units": 2 },
+      { "level": 4, "units": 3 },
+      { "level": 7, "units": 4 }
+    ]
+  },
+  "combat": {
+    "switchLockSeconds": 3.0,
+    "globalRecoverySeconds": 0.30,
+    "masteryUsesAtHalfGrowth": 32,
+    "maxUtilityPowerRatio": 1.5,
+    "combatRegenMaxManaPctPerSecond": 0.30,
+    "regenDelayAfterExitSeconds": 10,
+    "restRegenMaxManaPctPerSecond": 8.0,
+    "spotDistanceM": 12,
+    "disengageDistanceM": 18,
+    "lostSightSeconds": 3
+  },
+  "annihilation": {
+    "damagePerWeightedMana": 1.5,
+    "baseRadiusM": 1.0,
+    "radiusMPerMana": 0.035,
+    "maxRadiusM": 4.5,
+    "fullDamageRadiusFraction": 0.5,
+    "edgeDamageMultiplier": 0.5
+  },
+  "world": {
+    "regionChunkSizeM": 64,
+    "minimapRadiusM": 18,
+    "waypointArrivalRadiusM": 2,
+    "campRestSeconds": 2,
+    "maxOrdinaryEnemiesPerEncounter": 2,
+    "regions": [
+      { "id": "early", "name": "前段", "enemyVitalityScale": 1.00, "enemyStartingUses": 0 },
+      { "id": "middle", "name": "中段", "enemyVitalityScale": 1.12, "enemyStartingUses": 10 },
+      { "id": "late", "name": "後段", "enemyVitalityScale": 1.24, "enemyStartingUses": 25 }
+    ]
+  },
+  "enemies": [
+    {
+      "id": "scout", "name": "斥候", "health": 64, "mana": 80, "efficiency": 1.0,
+      "moveMps": 4.4, "reactionSeconds": 0.22, "recognizeIllusionSeconds": 0.45,
+      "minReleaseIntervalSeconds": 1.3, "spells": ["sun_orb", "guide"]
+    },
+    {
+      "id": "guard", "name": "守衛", "health": 84, "mana": 100, "efficiency": 1.0,
+      "moveMps": 3.2, "reactionSeconds": 0.55, "recognizeIllusionSeconds": 1.2,
+      "minReleaseIntervalSeconds": 1.7, "spells": ["sun_orb", "ward"]
+    },
+    {
+      "id": "adept", "name": "結界師", "health": 104, "mana": 110, "efficiency": 1.03,
+      "moveMps": 3.5, "reactionSeconds": 0.38, "recognizeIllusionSeconds": 0.75,
+      "minReleaseIntervalSeconds": 1.4, "spells": ["field", "star", "sun_orb", "gates"]
+    },
+    {
+      "id": "warden", "name": "區域首領", "health": 140, "mana": 135, "efficiency": 1.04,
+      "moveMps": 3.6, "reactionSeconds": 0.30, "recognizeIllusionSeconds": 0.55,
+      "minReleaseIntervalSeconds": 1.8, "spells": ["sun_orb", "pierce", "field", "seal"],
+      "openingAfter": ["pierce", "seal"], "openingSeconds": 1.5, "openingHitMultiplier": 1.4
+    }
+  ]
+}
